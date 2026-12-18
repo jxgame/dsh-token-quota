@@ -276,12 +276,6 @@ export function TokenQuotaPanel({
     model?: { path?: string; exists?: boolean; size?: number }
   } | null>(null)
   const [localBusy, setLocalBusy] = useState(false)
-  const [localBrowse, setLocalBrowse] = useState<{
-    path?: string
-    parent?: string
-    dirs?: string[]
-    files?: Array<{ name: string; size?: number }>
-  } | null>(null)
   // Drag-to-reorder state for the model rows: the key being dragged and
   // the key currently hovered as the drop target.
   const [dragKey, setDragKey] = useState<string | null>(null)
@@ -1350,9 +1344,13 @@ export function TokenQuotaPanel({
                   type="button"
                   className={css.keySaveBtn}
                   onClick={() => {
-                    void fetch('/local-llm/browse', { headers: { accept: 'application/json' } })
+                    void fetch('/local-llm/pick-file', { method: 'POST' })
                       .then(response => response.json())
-                      .then((data) => { setLocalBrowse(data) })
+                      .then((data: { path?: string | null }) => {
+                        if (typeof data?.path === 'string' && data.path !== '') {
+                          setLocalModel({ ...localModel, modelPath: data.path })
+                        }
+                      })
                   }}
                 >
                   {t('localBrowse')}
@@ -1378,56 +1376,6 @@ export function TokenQuotaPanel({
                 </button>
               </div>
               <div className={css.dialogHint}>{t('localModelHint')}</div>
-              {localBrowse !== null && (
-                <div className={css.localBrowse}>
-                  <div className={css.localBrowsePath}>{localBrowse.path ?? ''}</div>
-                  <div className={css.keyRow}>
-                    <button
-                      type="button"
-                      className={css.keySaveBtn}
-                      onClick={() => {
-                        void fetch(`/local-llm/browse?path=${encodeURIComponent(localBrowse.parent ?? '')}`)
-                          .then(response => response.json())
-                          .then((data) => { setLocalBrowse(data) })
-                      }}
-                    >
-                      {`↑ ${t('localUp')}`}
-                    </button>
-                  </div>
-                  <div className={css.localList}>
-                    {(localBrowse.dirs ?? []).map(dir => (
-                      <button
-                        key={dir}
-                        type="button"
-                        className={css.localItem}
-                        onClick={() => {
-                          void fetch(`/local-llm/browse?path=${encodeURIComponent(`${localBrowse.path ?? ''}/${dir}`)}`)
-                            .then(response => response.json())
-                            .then((data) => { setLocalBrowse(data) })
-                        }}
-                      >
-                        {`📁 ${dir}`}
-                      </button>
-                    ))}
-                    {(localBrowse.files ?? []).map(file => (
-                      <button
-                        key={file.name}
-                        type="button"
-                        className={css.localItem}
-                        onClick={() => {
-                          setLocalModel({ ...localModel, modelPath: `${localBrowse.path ?? ''}/${file.name}` })
-                          setLocalBrowse(null)
-                        }}
-                      >
-                        {`📄 ${file.name}`}
-                      </button>
-                    ))}
-                    {(localBrowse.dirs ?? []).length === 0 && (localBrowse.files ?? []).length === 0 && (
-                      <div className={css.dialogHint}>{t('localBrowseEmpty')}</div>
-                    )}
-                  </div>
-                </div>
-              )}
             </div>
             {localModel.enabled && (
             <div className={css.dialogSection}>

@@ -31,7 +31,7 @@
  */
 
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import type { IncomingMessage, ServerResponse } from 'node:http'
@@ -667,6 +667,7 @@ export class TokenQuotaService extends Service {
   private disposeRouteLocalLoad: (() => void) | undefined
   private disposeRouteLocalEject: (() => void) | undefined
   private disposeRouteLocalBrowse: (() => void) | undefined
+  private disposeRouteLocalPick: (() => void) | undefined
   private disposeRouteLocalRegister: (() => void) | undefined
   private disposeRouteLocalV1: (() => void) | undefined
   /** Disposer for the optional music-event route (`GET /token-quota/events`, SSE). */
@@ -881,6 +882,26 @@ export class TokenQuotaService extends Service {
         this.ejectLocalModel()
         res.writeHead(200, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ ok: true }))
+      },
+    })
+    this.disposeRouteLocalPick = server.register({
+      kind: 'exact',
+      path: '/local-llm/pick-file',
+      handler: (req, res) => {
+        if (req.method !== 'POST') {
+          res.writeHead(405); res.end()
+          return
+        }
+        void this.pickLocalModelFile().then(
+          (result) => {
+            res.writeHead(result.error !== undefined ? 400 : 200, { 'content-type': 'application/json' })
+            res.end(JSON.stringify(result))
+          },
+          (error) => {
+            res.writeHead(500, { 'content-type': 'application/json' })
+            res.end(JSON.stringify({ path: null, error: error instanceof Error ? error.message : String(error) }))
+          },
+        )
       },
     })
     this.disposeRouteLocalBrowse = server.register({
@@ -1403,6 +1424,35 @@ export class TokenQuotaService extends Service {
     if (child === undefined) return
     this.llamaProcess = undefined
     try { child.kill('SIGTERM') } catch { /* already gone */ }
+  }
+
+  /**
+   * Open the OS native file dialog (macOS) and return the chosen path. The
+   * browser cannot read a host path, so the host asks on its behalf.
+   */
+  private pickLocalModelFile(): Promise<{ path: string | null; error?: string }> {
+    if (process.platform !== 'darwin') {
+      return Promise.resolve({ path: null, error: 'native picker is only available on macOS' })
+    }
+    const current = this.settingsSource().localModel.modelPath
+    const startDir = current.includes('/') ? current.slice(0, current.lastIndexOf('/')) : ''
+    const start = startDir !== '' && existsSync(startDir)
+      ? ` default location (POSIX file "${startDir.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}")`
+      : ''
+    const script = `POSIX path of (choose file with prompt "选择 GGUF 模型文件"${start})`
+    return new Promise((resolve) => {
+      execFile('osascript', ['-e', script], { timeout: 300000 }, (error, stdout, stderr) => {
+        if (error) {
+          const message = String(stderr !== '' ? stderr : error.message)
+          // -128 is AppleScript's "user canceled".
+          if (message.includes('-128')) { resolve({ path: null }); return }
+          resolve({ path: null, error: message.trim() })
+          return
+        }
+        const chosen = stdout.trim()
+        resolve({ path: chosen === '' ? null : chosen })
+      })
+    })
   }
 
   /** List one directory (any path) for the model browser: subdirs + `.gguf` files. */
@@ -1952,6 +2002,7 @@ export class TokenQuotaService extends Service {
     if (this.disposeRouteLocalLoad !== undefined) this.disposeRouteLocalLoad()
     if (this.disposeRouteLocalEject !== undefined) this.disposeRouteLocalEject()
     if (this.disposeRouteLocalBrowse !== undefined) this.disposeRouteLocalBrowse()
+    if (this.disposeRouteLocalPick !== undefined) this.disposeRouteLocalPick()
     if (this.disposeRouteLocalRegister !== undefined) this.disposeRouteLocalRegister()
     if (this.disposeRouteLocalV1 !== undefined) this.disposeRouteLocalV1()
     this.ejectLocalModel()
