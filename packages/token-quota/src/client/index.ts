@@ -279,9 +279,9 @@ export function apply(ctx: ClientContext): void {
   /** Build a writable local-model-settings clone with defaults applied. */
   const localModelDefaults = (raw: TokenQuotaSettings['localModel'] | undefined): TokenQuotaLocalModelSettings => ({
     enabled: raw?.enabled ?? TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.enabled,
-    ollamaURL: typeof raw?.ollamaURL === 'string' && raw.ollamaURL !== ''
-      ? raw.ollamaURL
-      : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.ollamaURL,
+    enginePath: typeof raw?.enginePath === 'string' ? raw.enginePath : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.enginePath,
+    modelPath: typeof raw?.modelPath === 'string' ? raw.modelPath : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.modelPath,
+    port: typeof raw?.port === 'number' ? raw.port : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.port,
   })
 
   /** Build a writable transcription-settings clone with defaults applied. */
