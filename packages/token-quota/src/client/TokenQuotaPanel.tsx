@@ -269,13 +269,19 @@ export function TokenQuotaPanel({
   // Local-model page: Ollama status, installed models, pull progress.
   const [localStatus, setLocalStatus] = useState<{
     running?: boolean
-    version?: string
-    models?: Array<{ name: string; size?: number }>
+    port?: number
     proxyURL?: string
     error?: string
-    pull?: { model: string; status: string; percent: number; done: boolean; error?: string } | null
+    engine?: { found?: boolean; path?: string }
+    model?: { path?: string; exists?: boolean; size?: number }
   } | null>(null)
   const [localBusy, setLocalBusy] = useState(false)
+  const [localBrowse, setLocalBrowse] = useState<{
+    path?: string
+    parent?: string
+    dirs?: string[]
+    files?: Array<{ name: string; size?: number }>
+  } | null>(null)
   // Drag-to-reorder state for the model rows: the key being dragged and
   // the key currently hovered as the drop target.
   const [dragKey, setDragKey] = useState<string | null>(null)
@@ -1319,15 +1325,109 @@ export function TokenQuotaPanel({
               </label>
               <div className={css.dialogHint}>{t('localEnabledHint')}</div>
               <label className={css.checkUpdatesLabel}>
-                <span>{t('localOllamaLabel')}</span>
+                <span>{t('localEngineLabel')}</span>
                 <input
                   className={css.resetSelect}
                   type="text"
-                  value={localModel.ollamaURL}
-                  onChange={(event) => { setLocalModel({ ...localModel, ollamaURL: event.target.value }) }}
+                  value={localModel.enginePath}
+                  placeholder={t('localEnginePlaceholder')}
+                  onChange={(event) => { setLocalModel({ ...localModel, enginePath: event.target.value }) }}
                 />
               </label>
-              <div className={css.dialogHint}>{t('localOllamaHint')}</div>
+              <div className={css.dialogHint}>{t('localEngineHint')}</div>
+              <label className={css.checkUpdatesLabel}>
+                <span>{t('localModelLabel')}</span>
+                <input
+                  className={css.resetSelect}
+                  type="text"
+                  value={localModel.modelPath}
+                  placeholder={t('localModelPlaceholder')}
+                  onChange={(event) => { setLocalModel({ ...localModel, modelPath: event.target.value }) }}
+                />
+              </label>
+              <div className={css.keyRow}>
+                <button
+                  type="button"
+                  className={css.keySaveBtn}
+                  onClick={() => {
+                    void fetch('/local-llm/browse', { headers: { accept: 'application/json' } })
+                      .then(response => response.json())
+                      .then((data) => { setLocalBrowse(data) })
+                  }}
+                >
+                  {t('localBrowse')}
+                </button>
+                <button
+                  type="button"
+                  className={css.keySaveBtn}
+                  disabled={localBusy}
+                  onClick={() => {
+                    setLocalBusy(true)
+                    void fetch('/local-llm/load', { method: 'POST' })
+                      .then(() => { setLocalBusy(false) }, () => { setLocalBusy(false) })
+                  }}
+                >
+                  {t('localLoad')}
+                </button>
+                <button
+                  type="button"
+                  className={css.keySaveBtn}
+                  onClick={() => { void fetch('/local-llm/eject', { method: 'POST' }) }}
+                >
+                  {t('localEject')}
+                </button>
+              </div>
+              <div className={css.dialogHint}>{t('localModelHint')}</div>
+              {localBrowse !== null && (
+                <div className={css.localBrowse}>
+                  <div className={css.localBrowsePath}>{localBrowse.path ?? ''}</div>
+                  <div className={css.keyRow}>
+                    <button
+                      type="button"
+                      className={css.keySaveBtn}
+                      onClick={() => {
+                        void fetch(`/local-llm/browse?path=${encodeURIComponent(localBrowse.parent ?? '')}`)
+                          .then(response => response.json())
+                          .then((data) => { setLocalBrowse(data) })
+                      }}
+                    >
+                      {`↑ ${t('localUp')}`}
+                    </button>
+                  </div>
+                  <div className={css.localList}>
+                    {(localBrowse.dirs ?? []).map(dir => (
+                      <button
+                        key={dir}
+                        type="button"
+                        className={css.localItem}
+                        onClick={() => {
+                          void fetch(`/local-llm/browse?path=${encodeURIComponent(`${localBrowse.path ?? ''}/${dir}`)}`)
+                            .then(response => response.json())
+                            .then((data) => { setLocalBrowse(data) })
+                        }}
+                      >
+                        {`📁 ${dir}`}
+                      </button>
+                    ))}
+                    {(localBrowse.files ?? []).map(file => (
+                      <button
+                        key={file.name}
+                        type="button"
+                        className={css.localItem}
+                        onClick={() => {
+                          setLocalModel({ ...localModel, modelPath: `${localBrowse.path ?? ''}/${file.name}` })
+                          setLocalBrowse(null)
+                        }}
+                      >
+                        {`📄 ${file.name}`}
+                      </button>
+                    ))}
+                    {(localBrowse.dirs ?? []).length === 0 && (localBrowse.files ?? []).length === 0 && (
+                      <div className={css.dialogHint}>{t('localBrowseEmpty')}</div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
             {localModel.enabled && (
             <div className={css.dialogSection}>
@@ -1335,9 +1435,17 @@ export function TokenQuotaPanel({
                 {localStatus === null
                   ? t('localStatusLoading')
                   : localStatus.running === true
-                    ? `${t('localRunning')}${localStatus.version !== undefined && localStatus.version !== '' ? ` (${localStatus.version})` : ''}`
-                    : `${t('localNotRunning')}${localStatus.error !== undefined ? ` — ${localStatus.error}` : ''}`}
+                    ? `${t('localRunning')} · ${t('localPort')} ${String(localStatus.port ?? localModel.port)}`
+                    : t('localNotRunning')}
               </div>
+              <div className={css.dialogHint}>
+                {localStatus?.engine !== undefined
+                  ? (localStatus.engine.found ? `${t('localEngineFound')}: ${localStatus.engine.path}` : t('localEngineMissing'))
+                  : ''}
+              </div>
+              {localStatus?.error !== undefined && (
+                <div className={css.keyError}>{localStatus.error}</div>
+              )}
               {localStatus?.proxyURL !== undefined && (
                 <div className={css.keyRow}>
                   <code className={css.localUrl}>{localStatus.proxyURL}</code>
@@ -1351,36 +1459,6 @@ export function TokenQuotaPanel({
                 </div>
               )}
               <div className={css.dialogHint}>{t('localApiHint')}</div>
-              {(localStatus?.models ?? []).length > 0 && (
-                <div className={css.dialogHint}>
-                  {`${t('localInstalled')}: ${(localStatus?.models ?? []).map(model => model.name).join(', ')}`}
-                </div>
-              )}
-              <div className={css.keyRow}>
-                {['qwen3:8b', 'llama3.2:3b', 'deepseek-r1:7b'].map(model => (
-                  <button
-                    key={model}
-                    type="button"
-                    className={css.keySaveBtn}
-                    disabled={localBusy}
-                    onClick={() => {
-                      setLocalBusy(true)
-                      void fetch('/local-llm/pull', {
-                        method: 'POST',
-                        headers: { 'content-type': 'application/json' },
-                        body: JSON.stringify({ model }),
-                      }).then(() => { setLocalBusy(false) }, () => { setLocalBusy(false) })
-                    }}
-                  >
-                    {`${t('localPull')} ${model}`}
-                  </button>
-                ))}
-              </div>
-              {localStatus?.pull !== null && localStatus?.pull !== undefined && (
-                <div className={css.dialogHint}>
-                  {`${localStatus.pull.model}: ${localStatus.pull.status} ${localStatus.pull.percent}%${localStatus.pull.error !== undefined ? ` — ${localStatus.pull.error}` : ''}`}
-                </div>
-              )}
               <div className={css.keyRow}>
                 <button
                   type="button"

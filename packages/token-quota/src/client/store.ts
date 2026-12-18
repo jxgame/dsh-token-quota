@@ -206,7 +206,7 @@ export function createTokenQuotaPanelStore(): EngineStoreHandle<TokenQuotaPanelS
       musicStyle: 'pentatonic',
       musicOnlyCurrentSession: true,
       transcribe: { enabled: false, baseURL: 'https://api.siliconflow.cn/v1', apiKeyEnv: 'SILICONFLOW_API_KEY', model: 'XingChenAGI/XingChenASR-V3.2-Ultra' },
-      localModel: { enabled: false, ollamaURL: 'http://127.0.0.1:11434' },
+      localModel: { enabled: false, enginePath: '', modelPath: '', port: 11435 },
       upgrade: null,
       upgradeDismissed: false,
       checkingUpdates: false,
