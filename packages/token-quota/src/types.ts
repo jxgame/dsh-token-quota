@@ -87,23 +87,17 @@ export interface TokenQuotaTranscribeSettings {
   model: string
 }
 
-/** Local-model hosting settings (a llama.cpp server over one GGUF file). */
+/** Local-model hosting settings (Ollama-backed, plus a stable proxy path). */
 export interface TokenQuotaLocalModelSettings {
   /** Whether the local-model page and its HTTP routes are active. */
   enabled: boolean
-  /** Path to the llama-server binary; empty = detected from PATH. */
-  enginePath: string
-  /** GGUF model file to load (any directory). */
-  modelPath: string
-  /** Port llama-server listens on (the proxy forwards here). */
-  port: number
+  /** Base URL of the local Ollama instance. */
+  ollamaURL: string
 }
 
 export const TOKEN_QUOTA_DEFAULT_LOCAL_MODEL: TokenQuotaLocalModelSettings = {
   enabled: false,
-  enginePath: '',
-  modelPath: '',
-  port: 11435,
+  ollamaURL: 'http://127.0.0.1:11434',
 }
 
 export const TOKEN_QUOTA_DEFAULT_TRANSCRIBE: TokenQuotaTranscribeSettings = {
