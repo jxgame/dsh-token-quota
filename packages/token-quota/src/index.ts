@@ -63,6 +63,7 @@ import {
   TOKEN_QUOTA_MAX_NOTES,
   TOKEN_QUOTA_DEFAULT_BALANCE,
   TOKEN_QUOTA_DEFAULT_TRANSCRIBE,
+  TOKEN_QUOTA_DEFAULT_LOCAL_MODEL,
 } from './types.ts'
 import { splitTokenQuotaKey } from './invariant.ts'
 
@@ -271,6 +272,12 @@ const TOKEN_QUOTA_SETTINGS_FIELDS = {
     enabled: z.boolean().default(TOKEN_QUOTA_DEFAULT_BALANCE.enabled),
     pollMinutes: z.number().min(1).max(120).default(TOKEN_QUOTA_DEFAULT_BALANCE.pollMinutes),
   }).default({ ...TOKEN_QUOTA_DEFAULT_BALANCE }).volatile(),
+  // Local model hosting: an Ollama endpoint plus the stable proxy path the
+  // plugin serves at /local-llm/v1/*.
+  localModel: z.object({
+    enabled: z.boolean().default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.enabled),
+    ollamaURL: z.string().default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.ollamaURL),
+  }).default({ ...TOKEN_QUOTA_DEFAULT_LOCAL_MODEL }).volatile(),
   // Voice transcription: the browser records and the host forwards the audio
   // to an OpenAI-compatible endpoint.
   transcribe: z.object({
@@ -483,6 +490,13 @@ function parseTeamorouterBalance(data: unknown): ParsedBalance {
   }
 }
 
+/** Port of this plugin's HTTP host, read from a request's Host header. */
+function serverPort(req: import('node:http').IncomingMessage): number {
+  const host = req.headers.host ?? '127.0.0.1:3080'
+  const port = Number.parseInt(host.split(':').pop() ?? '', 10)
+  return Number.isFinite(port) ? port : 3080
+}
+
 export class TokenQuotaService extends Service {
   static Config = z.object({
     storagePath: z.string().default(''),
@@ -504,7 +518,7 @@ export class TokenQuotaService extends Service {
   private runtimeConfig: TokenQuotaConfig | undefined
 
   /** Settings resolved from this plugin entry's own config (see applySettings). */
-  private resolvedSettings: TokenQuotaSettings = { limits: {}, monitored: [], onFull: 'stop', checkUpdates: true, dimWhenIdle: false, music: { ...TOKEN_QUOTA_DEFAULT_MUSIC }, order: [], notes: [], balance: { ...TOKEN_QUOTA_DEFAULT_BALANCE }, transcribe: { ...TOKEN_QUOTA_DEFAULT_TRANSCRIBE } }
+  private resolvedSettings: TokenQuotaSettings = { limits: {}, monitored: [], onFull: 'stop', checkUpdates: true, dimWhenIdle: false, music: { ...TOKEN_QUOTA_DEFAULT_MUSIC }, order: [], notes: [], balance: { ...TOKEN_QUOTA_DEFAULT_BALANCE }, transcribe: { ...TOKEN_QUOTA_DEFAULT_TRANSCRIBE }, localModel: { ...TOKEN_QUOTA_DEFAULT_LOCAL_MODEL } }
 
   /** The settings document this instance runs with. */
   private settingsSource = (): TokenQuotaSettings => this.resolvedSettings
@@ -541,6 +555,7 @@ export class TokenQuotaService extends Service {
       style?: TokenQuotaMusicStyle
       onlyCurrentSession?: boolean
     }>('music')
+    const localModel = field<{ enabled?: boolean; ollamaURL?: string }>('localModel')
     const resetValue = field<TokenQuotaReset>('reset')
     const settings: TokenQuotaSettings = {
       limits,
@@ -572,6 +587,12 @@ export class TokenQuotaService extends Service {
         volume: music?.volume ?? TOKEN_QUOTA_DEFAULT_MUSIC.volume,
         style: music?.style ?? TOKEN_QUOTA_DEFAULT_MUSIC.style,
         onlyCurrentSession: music?.onlyCurrentSession ?? TOKEN_QUOTA_DEFAULT_MUSIC.onlyCurrentSession,
+      },
+      localModel: {
+        enabled: localModel?.enabled ?? TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.enabled,
+        ollamaURL: typeof localModel?.ollamaURL === 'string' && localModel.ollamaURL !== ''
+          ? localModel.ollamaURL.replace(/\/+$/, '')
+          : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.ollamaURL,
       },
       notes: Array.isArray(notes) ? notes.slice(0, TOKEN_QUOTA_MAX_NOTES) : [],
       ...resetValue !== undefined && resetValue !== null ? { reset: resetValue } : {},
@@ -643,6 +664,11 @@ export class TokenQuotaService extends Service {
   private disposeRouteBalance: (() => void) | undefined
   /** Disposer for the voice transcription route (`POST /token-quota/transcribe`). */
   private disposeRouteTranscribe: (() => void) | undefined
+  /** Disposers for the local-model hosting routes. */
+  private disposeRouteLocal: (() => void) | undefined
+  private disposeRouteLocalPull: (() => void) | undefined
+  private disposeRouteLocalRegister: (() => void) | undefined
+  private disposeRouteLocalV1: (() => void) | undefined
   /** Disposer for the optional music-event route (`GET /token-quota/events`, SSE). */
   private disposeRouteEvents: (() => void) | undefined
   /** Live SSE subscribers receiving streamed music actions. */
@@ -720,7 +746,7 @@ export class TokenQuotaService extends Service {
   /** Serve the current snapshot over the plugin-owned HTTP route. */
   private tryMountRoute(): void {
     const server = this.ctx.get('webServer') as { register: (route: {
-      kind: 'exact'
+      kind: 'exact' | 'prefix'
       path: string
       handler: (req: IncomingMessage, res: ServerResponse) => void
     }) => () => void } | undefined
@@ -812,6 +838,83 @@ export class TokenQuotaService extends Service {
             res.end(error instanceof Error ? error.message : String(error))
           },
         )
+      },
+    })
+    // --- Local model hosting (Ollama + stable proxy path) -------------------
+    this.disposeRouteLocal = server.register({
+      kind: 'exact',
+      path: '/local-llm/status',
+      handler: (req, res) => {
+        void this.localModelStatus(serverPort(req)).then(
+          (payload) => {
+            res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+            res.end(JSON.stringify(payload))
+          },
+          (error) => {
+            res.writeHead(500, { 'content-type': 'application/json' })
+            res.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }))
+          },
+        )
+      },
+    })
+    this.disposeRouteLocalPull = server.register({
+      kind: 'exact',
+      path: '/local-llm/pull',
+      handler: (req, res) => {
+        if (req.method !== 'POST') {
+          res.writeHead(405); res.end()
+          return
+        }
+        const chunks: Buffer[] = []
+        req.on('data', (chunk) => { chunks.push(Buffer.from(chunk)) })
+        req.on('end', () => {
+          let model = ''
+          try {
+            const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+            if (typeof parsed === 'object' && parsed !== null && typeof (parsed as { model?: unknown }).model === 'string') {
+              model = (parsed as { model: string }).model.trim()
+            }
+          } catch {
+            // malformed body
+          }
+          if (model === '') {
+            res.writeHead(400, { 'content-type': 'application/json' })
+            res.end(JSON.stringify({ error: 'model is required' }))
+            return
+          }
+          this.startLocalPull(model)
+          res.writeHead(202, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ started: model }))
+        })
+      },
+    })
+    this.disposeRouteLocalRegister = server.register({
+      kind: 'exact',
+      path: '/local-llm/register',
+      handler: (req, res) => {
+        if (req.method !== 'POST') {
+          res.writeHead(405); res.end()
+          return
+        }
+        void this.registerLocalProvider(req.headers.host ?? '127.0.0.1:3080').then(
+          (result) => {
+            res.writeHead(result.ok ? 200 : 400, { 'content-type': 'application/json' })
+            res.end(JSON.stringify(result))
+          },
+          (error) => {
+            res.writeHead(500, { 'content-type': 'application/json' })
+            res.end(JSON.stringify({ ok: false, message: error instanceof Error ? error.message : String(error) }))
+          },
+        )
+      },
+    })
+    // Stable path for DSH and any other OpenAI-compatible client: everything
+    // under /local-llm/v1 is streamed straight through to Ollama's /v1.
+    this.disposeRouteLocalV1 = server.register({
+      kind: 'prefix',
+      path: '/local-llm/v1',
+      handler: (req, res) => {
+        void this.proxyLocalModel(req, res)
       },
     })
     this.disposeRouteClear = server.register({
@@ -1189,6 +1292,200 @@ export class TokenQuotaService extends Service {
     const promise = run().finally(() => { this.balanceFetches.delete(provider) })
     this.balanceFetches.set(provider, promise)
     return promise
+  }
+
+  /** Configured Ollama base URL (no trailing slash). */
+  private ollamaBase(): string {
+    return this.settingsSource().localModel.ollamaURL.replace(/\/+$/, '')
+  }
+
+  /** Whether local-model hosting is switched on. */
+  private localModelEnabled(): boolean {
+    return this.settingsSource().localModel.enabled
+  }
+
+  /** Local-model status as the settings page renders it. */
+  private async localModelStatus(port: number): Promise<Record<string, unknown>> {
+    const base = this.ollamaBase()
+    const payload: Record<string, unknown> = {
+      enabled: this.localModelEnabled(),
+      ollamaURL: base,
+      proxyURL: `http://127.0.0.1:${port}/local-llm/v1`,
+      pull: this.localPull ?? null,
+    }
+    try {
+      const version = await fetch(`${base}/api/version`, { signal: AbortSignal.timeout(3000) })
+      if (!version.ok) throw new Error(`HTTP ${version.status}`)
+      const versionData = await version.json() as { version?: unknown }
+      const tags = await fetch(`${base}/api/tags`, { signal: AbortSignal.timeout(3000) })
+      const tagsData = tags.ok ? await tags.json() as { models?: unknown } : undefined
+      const models = Array.isArray(tagsData?.models)
+        ? (tagsData.models as Array<Record<string, unknown>>).flatMap((row) => {
+          if (typeof row.name !== 'string') return []
+          return [{ name: row.name, size: typeof row.size === 'number' ? row.size : 0 }]
+        })
+        : []
+      payload.running = true
+      payload.version = typeof versionData.version === 'string' ? versionData.version : ''
+      payload.models = models
+    } catch (error) {
+      payload.running = false
+      payload.models = []
+      payload.error = error instanceof Error ? error.message : String(error)
+    }
+    return payload
+  }
+
+  /** Current pull task, one at a time. */
+  private localPull: { model: string; status: string; percent: number; done: boolean; error?: string } | undefined
+
+  /** Start pulling one model from Ollama, streaming progress into localPull. */
+  private startLocalPull(model: string): void {
+    this.localPull = { model, status: 'starting', percent: 0, done: false }
+    const base = this.ollamaBase()
+    void (async () => {
+      try {
+        const response = await fetch(`${base}/api/pull`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ name: model, stream: true }),
+        })
+        if (!response.ok) throw new Error(`HTTP ${response.status}`)
+        const reader = response.body?.getReader()
+        if (reader === undefined) throw new Error('no response body')
+        const decoder = new TextDecoder()
+        let buffer = ''
+        for (;;) {
+          const { done, value } = await reader.read()
+          if (done) break
+          buffer += decoder.decode(value, { stream: true })
+          const lines = buffer.split('\n')
+          buffer = lines.pop() ?? ''
+          for (const line of lines) {
+            const text = line.trim()
+            if (text === '') continue
+            let event: { status?: unknown; total?: unknown; completed?: unknown; error?: unknown }
+            try {
+              event = JSON.parse(text) as typeof event
+            } catch {
+              continue
+            }
+            if (typeof event.error === 'string') throw new Error(event.error)
+            const total = typeof event.total === 'number' ? event.total : 0
+            const completed = typeof event.completed === 'number' ? event.completed : 0
+            this.localPull = {
+              model,
+              status: typeof event.status === 'string' ? event.status : 'working',
+              percent: total > 0
+                ? Math.max(0, Math.min(100, Math.round((completed / total) * 100)))
+                : this.localPull?.percent ?? 0,
+              done: false,
+            }
+          }
+        }
+        this.localPull = { model, status: 'done', percent: 100, done: true }
+      } catch (error) {
+        this.localPull = {
+          model,
+          status: 'error',
+          percent: this.localPull?.percent ?? 0,
+          done: true,
+          error: error instanceof Error ? error.message : String(error),
+        }
+      }
+    })()
+  }
+
+  /**
+   * Stream `/local-llm/v1/*` through to Ollama's `/v1/*`, so DSH (and any
+   * other OpenAI-compatible client) has one stable address. Responses are
+   * piped chunk by chunk, which keeps SSE streaming intact.
+   */
+  private async proxyLocalModel(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse): Promise<void> {
+    if (!this.localModelEnabled()) {
+      res.writeHead(503, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: 'local model hosting is disabled' }))
+      return
+    }
+    const base = this.ollamaBase()
+    const url = req.url ?? '/local-llm/v1'
+    const suffix = url.startsWith('/local-llm/v1') ? url.slice('/local-llm/v1'.length) : url
+    const target = `${base}/v1${suffix === '' ? '/' : suffix}`
+    const headers = new Headers()
+    for (const [key, value] of Object.entries(req.headers)) {
+      if (value === undefined) continue
+      if (key === 'host' || key === 'content-length' || key === 'connection' || key === 'accept-encoding') continue
+      headers.set(key, Array.isArray(value) ? value.join(', ') : value)
+    }
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(Buffer.from(chunk as Uint8Array))
+    const body = chunks.length > 0 ? Buffer.concat(chunks) : undefined
+    try {
+      const upstream = await fetch(target, {
+        method: req.method ?? 'GET',
+        headers,
+        ...(body !== undefined ? { body } : {}),
+      })
+      const out: Record<string, string> = {}
+      const contentType = upstream.headers.get('content-type')
+      if (contentType !== null) out['content-type'] = contentType
+      out['cache-control'] = upstream.headers.get('cache-control') ?? 'no-store'
+      res.writeHead(upstream.status, out)
+      if (upstream.body === null) { res.end(); return }
+      const reader = upstream.body.getReader()
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        res.write(Buffer.from(value))
+      }
+      res.end()
+    } catch (error) {
+      res.writeHead(502, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }))
+    }
+  }
+
+  /**
+   * Add a `local-llm` provider to the llm-pi-ai entry, pointing at this
+   * plugin's proxy path, using the models Ollama currently has.
+   */
+  private async registerLocalProvider(host: string): Promise<{ ok: boolean; message?: string }> {
+    const editor = this.ctx.get('configEditor') as {
+      entries: () => Array<{ options: { id?: string } }>
+      edit: (entry: unknown, fn: (raw: Record<string, unknown>) => unknown) => Promise<void>
+    } | undefined
+    if (editor === undefined) return { ok: false, message: 'config editor unavailable' }
+    const entry = editor.entries().find(row => row.options.id === 'llm-pi-ai')
+    if (entry === undefined) return { ok: false, message: 'llm-pi-ai entry not found' }
+    const port = Number.parseInt(host.split(':').pop() ?? '3080', 10)
+    const status = await this.localModelStatus(Number.isFinite(port) ? port : 3080)
+    const installed = Array.isArray(status.models) ? status.models as Array<{ name: string }> : []
+    const models = installed.length > 0
+      ? installed.map(row => ({ id: row.name, name: row.name }))
+      : [{ id: 'local-model', name: 'Local model' }]
+    try {
+      await editor.edit(entry, (raw) => {
+        const current = raw.providers !== null && typeof raw.providers === 'object'
+          ? raw.providers as Record<string, unknown>
+          : {}
+        return {
+          ...raw,
+          providers: {
+            ...current,
+            'local-llm': {
+              displayName: 'Local LLM (Ollama)',
+              apiKeyEnv: 'OLLAMA_API_KEY',
+              api: 'openai-completions',
+              baseURL: `http://${host}/local-llm/v1`,
+              models,
+            },
+          },
+        }
+      })
+      return { ok: true }
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) }
+    }
   }
 
   /**
@@ -1606,6 +1903,10 @@ export class TokenQuotaService extends Service {
     if (this.disposeRouteClear !== undefined) this.disposeRouteClear()
     if (this.disposeRouteBalance !== undefined) this.disposeRouteBalance()
     if (this.disposeRouteTranscribe !== undefined) this.disposeRouteTranscribe()
+    if (this.disposeRouteLocal !== undefined) this.disposeRouteLocal()
+    if (this.disposeRouteLocalPull !== undefined) this.disposeRouteLocalPull()
+    if (this.disposeRouteLocalRegister !== undefined) this.disposeRouteLocalRegister()
+    if (this.disposeRouteLocalV1 !== undefined) this.disposeRouteLocalV1()
     if (this.balanceTimer !== undefined) {
       clearTimeout(this.balanceTimer)
       this.balanceTimer = undefined

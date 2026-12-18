@@ -48,8 +48,9 @@ import type {
   TokenQuotaSnapshot,
   TokenQuotaSettings,
   TokenQuotaTranscribeSettings,
+  TokenQuotaLocalModelSettings,
 } from '@jxgame2020/dsh-token-quota/types'
-import { TOKEN_QUOTA_MAX_NOTES, TOKEN_QUOTA_DEFAULT_TRANSCRIBE } from '@jxgame2020/dsh-token-quota/types'
+import { TOKEN_QUOTA_MAX_NOTES, TOKEN_QUOTA_DEFAULT_TRANSCRIBE, TOKEN_QUOTA_DEFAULT_LOCAL_MODEL } from '@jxgame2020/dsh-token-quota/types'
 import { createTokenQuotaPanelStore } from './store.ts'
 import type { TokenQuotaPanelInjected } from './TokenQuotaPanel.tsx'
 import { TokenQuotaPanel } from './TokenQuotaPanel.tsx'
@@ -273,6 +274,14 @@ export function apply(ctx: ClientContext): void {
     volume: raw?.volume ?? 0.5,
     style: raw?.style ?? 'pentatonic',
     onlyCurrentSession: raw?.onlyCurrentSession ?? true,
+  })
+
+  /** Build a writable local-model-settings clone with defaults applied. */
+  const localModelDefaults = (raw: TokenQuotaSettings['localModel'] | undefined): TokenQuotaLocalModelSettings => ({
+    enabled: raw?.enabled ?? TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.enabled,
+    ollamaURL: typeof raw?.ollamaURL === 'string' && raw.ollamaURL !== ''
+      ? raw.ollamaURL
+      : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.ollamaURL,
   })
 
   /** Build a writable transcription-settings clone with defaults applied. */
@@ -499,6 +508,7 @@ export function apply(ctx: ClientContext): void {
     const resolvedTranscribe = transcribeDefaults(transcribeRaw)
     applyTranscribe(resolvedTranscribe)
     bound?.setTranscribeSettings(resolvedTranscribe)
+    bound?.setLocalModel(localModelDefaults(doc?.localModel))
     void fetch('/token-quota', { headers: { accept: 'application/json' } }).then(
       (response) => {
         if (!response.ok) {
@@ -597,6 +607,12 @@ export function apply(ctx: ClientContext): void {
   const setBalanceSettings = (enabled: boolean, pollMinutes: number): void => {
     bound?.setBalanceSettings(enabled, pollMinutes)
     void scope.set('balance', { enabled, pollMinutes })
+  }
+
+  /** Persist the local-model hosting settings and mirror them into the store. */
+  const setLocalModel = (settings: TokenQuotaLocalModelSettings): void => {
+    bound?.setLocalModel(settings)
+    void scope.set('localModel', settings)
   }
 
   /** Persist the voice transcription settings and mirror them into the store. */
@@ -806,7 +822,7 @@ export function apply(ctx: ClientContext): void {
       setCheckUpdates, checkUpdatesNow, clearLogBefore, setDimWhenIdle,
       setMusicEnabled, setMusicVolume, setMusicStyle, setMusicOnlyCurrentSession,
       setModelOrder, saveNotes, setBalanceSettings, refreshBalance,
-      setTranscribeSettings, checkTranscribeKey, saveTranscribeKey,
+      setTranscribeSettings, checkTranscribeKey, saveTranscribeKey, setLocalModel,
     }
   }
 

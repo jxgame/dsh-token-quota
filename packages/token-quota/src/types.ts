@@ -87,6 +87,19 @@ export interface TokenQuotaTranscribeSettings {
   model: string
 }
 
+/** Local-model hosting settings (Ollama-backed, plus a stable proxy path). */
+export interface TokenQuotaLocalModelSettings {
+  /** Whether the local-model page and its HTTP routes are active. */
+  enabled: boolean
+  /** Base URL of the local Ollama instance. */
+  ollamaURL: string
+}
+
+export const TOKEN_QUOTA_DEFAULT_LOCAL_MODEL: TokenQuotaLocalModelSettings = {
+  enabled: false,
+  ollamaURL: 'http://127.0.0.1:11434',
+}
+
 export const TOKEN_QUOTA_DEFAULT_TRANSCRIBE: TokenQuotaTranscribeSettings = {
   enabled: false,
   baseURL: 'https://api.siliconflow.cn/v1',
@@ -244,6 +257,8 @@ export interface TokenQuotaSettings {
    * endpoint used to turn a recording into text. Disabled by default.
    */
   transcribe: TokenQuotaTranscribeSettings
+  /** Local model hosting: Ollama endpoint and whether the feature is on. */
+  localModel: TokenQuotaLocalModelSettings
   /**
    * Floating scratchpad notes owned by the panel. At most
    * {@link TOKEN_QUOTA_MAX_NOTES} are kept; content, title, placement, size

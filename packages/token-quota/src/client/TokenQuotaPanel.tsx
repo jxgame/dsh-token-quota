@@ -28,6 +28,7 @@ import type {
   TokenQuotaNote,
   TokenQuotaReset,
   TokenQuotaTranscribeSettings,
+  TokenQuotaLocalModelSettings,
 } from '@jxgame2020/dsh-token-quota/types'
 import { TOKEN_QUOTA_MAX_NOTES } from '@jxgame2020/dsh-token-quota/types'
 import type { createTokenQuotaPanelStore, ModelQuotaRow } from './store.ts'
@@ -80,6 +81,8 @@ export interface TokenQuotaPanelInjected {
   checkTranscribeKey: (ref: string) => Promise<boolean>
   /** Store the transcription API key through the credential seam. */
   saveTranscribeKey: (ref: string, value: string) => Promise<{ ok: boolean; error?: string }>
+  /** Persist the local-model hosting settings. */
+  setLocalModel: (settings: TokenQuotaLocalModelSettings) => void
   /** Ask the Host to check the registry right now, then refresh the snapshot. */
   checkUpdatesNow: () => void
   /** Ask the Host to clear log entries before a date, then refresh the log. */
@@ -243,7 +246,7 @@ function loadPanelPos(): Pos | null {
 export function TokenQuotaPanel({
   t, load, setLimit, selectModel, setMonitored, setOnFull, setReset, setCheckUpdates, checkUpdatesNow, clearLogBefore, setDimWhenIdle, setModelOrder, saveNotes, setBalanceSettings, refreshBalance,
   setMusicEnabled, setMusicVolume, setMusicStyle, setMusicOnlyCurrentSession, setTranscribeSettings,
-  checkTranscribeKey, saveTranscribeKey,
+  checkTranscribeKey, saveTranscribeKey, setLocalModel,
   useStore, actions, useSessions,
 }: TokenQuotaPanelComponentProps) {
   const [collapsed, setCollapsed] = useState(false)
@@ -255,7 +258,7 @@ export function TokenQuotaPanel({
   const [hovered, setHovered] = useState(false)
   const [inputActive, setInputActive] = useState(false)
   // Active settings-dialog tab: quota limits vs. live-music vs. misc.
-  const [settingsTab, setSettingsTab] = useState<'quota' | 'music' | 'transcribe' | 'other'>('quota')
+  const [settingsTab, setSettingsTab] = useState<'quota' | 'music' | 'transcribe' | 'local' | 'other'>('quota')
   // Transcription API-key editor: the staged secret (never read back from the
   // Host), whether the Host already holds one, and the last save outcome.
   const [keyDraft, setKeyDraft] = useState('')
@@ -263,6 +266,16 @@ export function TokenQuotaPanel({
   const [keySaving, setKeySaving] = useState(false)
   const [keySaved, setKeySaved] = useState(false)
   const [keyError, setKeyError] = useState<string | null>(null)
+  // Local-model page: Ollama status, installed models, pull progress.
+  const [localStatus, setLocalStatus] = useState<{
+    running?: boolean
+    version?: string
+    models?: Array<{ name: string; size?: number }>
+    proxyURL?: string
+    error?: string
+    pull?: { model: string; status: string; percent: number; done: boolean; error?: string } | null
+  } | null>(null)
+  const [localBusy, setLocalBusy] = useState(false)
   // Drag-to-reorder state for the model rows: the key being dragged and
   // the key currently hovered as the drop target.
   const [dragKey, setDragKey] = useState<string | null>(null)
@@ -465,6 +478,7 @@ export function TokenQuotaPanel({
   const musicStyle = useStore(s => s.musicStyle)
   const musicOnlyCurrentSession = useStore(s => s.musicOnlyCurrentSession)
   const transcribe = useStore(s => s.transcribe)
+  const localModel = useStore(s => s.localModel)
   const upgrade = useStore(s => s.upgrade)
   const upgradeDismissed = useStore(s => s.upgradeDismissed)
   const checkingUpdates = useStore(s => s.checkingUpdates)
@@ -492,6 +506,21 @@ export function TokenQuotaPanel({
   // Ask the Host whether the transcription credential reference already holds
   // a key, so the settings page can show 已配置 / 未配置. The secret itself is
   // never readable over the wire — only presence is.
+  // Poll the local-model status while its page is open.
+  useEffect(() => {
+    if (settingsTab !== 'local') return
+    let cancelled = false
+    const load = (): void => {
+      void fetch('/local-llm/status', { headers: { accept: 'application/json' } }).then(
+        response => response.ok ? response.json() : undefined,
+        () => undefined,
+      ).then((data) => { if (!cancelled && data !== undefined) setLocalStatus(data) })
+    }
+    load()
+    const timer = setInterval(load, 2000)
+    return () => { cancelled = true; clearInterval(timer) }
+  }, [settingsTab])
+
   useEffect(() => {
     if (settingsTab !== 'transcribe') return
     const ref = transcribe.apiKeyEnv
@@ -1220,6 +1249,15 @@ export function TokenQuotaPanel({
             <button
               type="button"
               role="tab"
+              aria-selected={settingsTab === 'local'}
+              className={`${css.dialogTab}${settingsTab === 'local' ? ` ${css.dialogTabActive}` : ''}`}
+              onClick={() => { setSettingsTab('local') }}
+            >
+              {t('settingsTabLocal')}
+            </button>
+            <button
+              type="button"
+              role="tab"
               aria-selected={settingsTab === 'other'}
               className={`${css.dialogTab}${settingsTab === 'other' ? ` ${css.dialogTabActive}` : ''}`}
               onClick={() => { setSettingsTab('other') }}
@@ -1266,6 +1304,95 @@ export function TokenQuotaPanel({
                 </label>
               ))}
             </div>
+            </>
+            )}
+            {settingsTab === 'local' && (
+            <>
+            <div className={css.dialogSection}>
+              <label className={css.checkUpdatesLabel}>
+                <input
+                  type="checkbox"
+                  checked={localModel.enabled}
+                  onChange={(event) => { setLocalModel({ ...localModel, enabled: event.target.checked }) }}
+                />
+                <span>{t('localEnabledLabel')}</span>
+              </label>
+              <div className={css.dialogHint}>{t('localEnabledHint')}</div>
+              <label className={css.checkUpdatesLabel}>
+                <span>{t('localOllamaLabel')}</span>
+                <input
+                  className={css.resetSelect}
+                  type="text"
+                  value={localModel.ollamaURL}
+                  onChange={(event) => { setLocalModel({ ...localModel, ollamaURL: event.target.value }) }}
+                />
+              </label>
+              <div className={css.dialogHint}>{t('localOllamaHint')}</div>
+            </div>
+            {localModel.enabled && (
+            <div className={css.dialogSection}>
+              <div className={css.dialogHint}>
+                {localStatus === null
+                  ? t('localStatusLoading')
+                  : localStatus.running === true
+                    ? `${t('localRunning')}${localStatus.version !== undefined && localStatus.version !== '' ? ` (${localStatus.version})` : ''}`
+                    : `${t('localNotRunning')}${localStatus.error !== undefined ? ` — ${localStatus.error}` : ''}`}
+              </div>
+              {localStatus?.proxyURL !== undefined && (
+                <div className={css.keyRow}>
+                  <code className={css.localUrl}>{localStatus.proxyURL}</code>
+                  <button
+                    type="button"
+                    className={css.keySaveBtn}
+                    onClick={() => { void navigator.clipboard?.writeText(localStatus.proxyURL ?? '') }}
+                  >
+                    {t('localCopy')}
+                  </button>
+                </div>
+              )}
+              <div className={css.dialogHint}>{t('localApiHint')}</div>
+              {(localStatus?.models ?? []).length > 0 && (
+                <div className={css.dialogHint}>
+                  {`${t('localInstalled')}: ${(localStatus?.models ?? []).map(model => model.name).join(', ')}`}
+                </div>
+              )}
+              <div className={css.keyRow}>
+                {['qwen3:8b', 'llama3.2:3b', 'deepseek-r1:7b'].map(model => (
+                  <button
+                    key={model}
+                    type="button"
+                    className={css.keySaveBtn}
+                    disabled={localBusy}
+                    onClick={() => {
+                      setLocalBusy(true)
+                      void fetch('/local-llm/pull', {
+                        method: 'POST',
+                        headers: { 'content-type': 'application/json' },
+                        body: JSON.stringify({ model }),
+                      }).then(() => { setLocalBusy(false) }, () => { setLocalBusy(false) })
+                    }}
+                  >
+                    {`${t('localPull')} ${model}`}
+                  </button>
+                ))}
+              </div>
+              {localStatus?.pull !== null && localStatus?.pull !== undefined && (
+                <div className={css.dialogHint}>
+                  {`${localStatus.pull.model}: ${localStatus.pull.status} ${localStatus.pull.percent}%${localStatus.pull.error !== undefined ? ` — ${localStatus.pull.error}` : ''}`}
+                </div>
+              )}
+              <div className={css.keyRow}>
+                <button
+                  type="button"
+                  className={css.keySaveBtn}
+                  onClick={() => { void fetch('/local-llm/register', { method: 'POST' }) }}
+                >
+                  {t('localRegister')}
+                </button>
+              </div>
+              <div className={css.dialogHint}>{t('localRegisterHint')}</div>
+            </div>
+            )}
             </>
             )}
             {settingsTab === 'other' && (

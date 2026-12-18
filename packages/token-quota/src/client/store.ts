@@ -21,6 +21,7 @@ import type {
   TokenQuotaSnapshot,
   TokenQuotaEntry,
   TokenQuotaTranscribeSettings,
+  TokenQuotaLocalModelSettings,
   TokenQuotaUpgrade,
 } from '@jxgame2020/dsh-token-quota/types'
 
@@ -99,6 +100,8 @@ export interface TokenQuotaPanelState {
   musicOnlyCurrentSession: boolean
   /** Voice transcription settings (mirrored from the settings document). */
   transcribe: TokenQuotaTranscribeSettings
+  /** Local model hosting settings (mirrored from the settings document). */
+  localModel: TokenQuotaLocalModelSettings
   /** Latest upgrade availability from the Host; null = up to date or unknown. */
   upgrade: TokenQuotaUpgrade | null
   /** Whether the one-shot upgrade banner was dismissed for the current latest version. */
@@ -156,6 +159,8 @@ export type TokenQuotaPanelActions = {
   setMusicOnlyCurrentSession: (d: TokenQuotaPanelState, only: boolean) => void
   /** Adopt the voice transcription settings. */
   setTranscribeSettings: (d: TokenQuotaPanelState, settings: TokenQuotaTranscribeSettings) => void
+  /** Adopt the local-model hosting settings. */
+  setLocalModel: (d: TokenQuotaPanelState, settings: TokenQuotaLocalModelSettings) => void
   setUpgrade: (d: TokenQuotaPanelState, upgrade: TokenQuotaUpgrade | null) => void
   setUpgradeDismissed: (d: TokenQuotaPanelState, dismissed: boolean) => void
   setCheckingUpdates: (d: TokenQuotaPanelState, checking: boolean) => void
@@ -201,6 +206,7 @@ export function createTokenQuotaPanelStore(): EngineStoreHandle<TokenQuotaPanelS
       musicStyle: 'pentatonic',
       musicOnlyCurrentSession: true,
       transcribe: { enabled: false, baseURL: 'https://api.siliconflow.cn/v1', apiKeyEnv: 'SILICONFLOW_API_KEY', model: 'XingChenAGI/XingChenASR-V3.2-Ultra' },
+      localModel: { enabled: false, ollamaURL: 'http://127.0.0.1:11434' },
       upgrade: null,
       upgradeDismissed: false,
       checkingUpdates: false,
@@ -235,6 +241,7 @@ export function createTokenQuotaPanelStore(): EngineStoreHandle<TokenQuotaPanelS
       setMusicStyle: (d, style) => { d.musicStyle = style },
       setMusicOnlyCurrentSession: (d, only) => { d.musicOnlyCurrentSession = only },
       setTranscribeSettings: (d, settings) => { d.transcribe = settings },
+      setLocalModel: (d, settings) => { d.localModel = settings },
       setUpgrade: (d, upgrade) => {
         // Guard against host/client version skew (e.g. the host process still
         // runs an older bundle after an upgrade): when the reported "latest"

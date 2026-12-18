@@ -1514,3 +1514,15 @@
   word-break: break-word;
   color: var(--dsw-alias-state-error-primary, #e03131);
 }
+
+/* Local-model URL display (settings page). */
+.localUrl {
+  flex: 1;
+  font-size: 11px;
+  line-height: 1.4;
+  word-break: break-all;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-secondary);
+}
