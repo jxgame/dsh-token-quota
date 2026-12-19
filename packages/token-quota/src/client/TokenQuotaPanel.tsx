@@ -1392,12 +1392,15 @@ export function TokenQuotaPanel({
                 <input
                   className={css.resetSelect}
                   type="number"
-                  min={512}
-                  step={1024}
-                  value={localModel.contextSize}
+                  min={1}
+                  step={1}
+                  value={Math.round(localModel.contextSize / 1024)}
                   onChange={(event) => {
                     const parsed = Number.parseInt(event.target.value, 10)
-                    setLocalModel({ ...localModel, contextSize: Number.isFinite(parsed) ? parsed : 32768 })
+                    setLocalModel({
+                      ...localModel,
+                      contextSize: (Number.isFinite(parsed) && parsed > 0 ? parsed : 32) * 1024,
+                    })
                   }}
                 />
               </label>
@@ -1407,12 +1410,15 @@ export function TokenQuotaPanel({
                 <input
                   className={css.resetSelect}
                   type="number"
-                  min={64}
-                  step={1024}
-                  value={localModel.maxTokens}
+                  min={1}
+                  step={1}
+                  value={Math.round(localModel.maxTokens / 1024)}
                   onChange={(event) => {
                     const parsed = Number.parseInt(event.target.value, 10)
-                    setLocalModel({ ...localModel, maxTokens: Number.isFinite(parsed) ? parsed : 8192 })
+                    setLocalModel({
+                      ...localModel,
+                      maxTokens: (Number.isFinite(parsed) && parsed > 0 ? parsed : 8) * 1024,
+                    })
                   }}
                 />
               </label>
