@@ -1387,6 +1387,21 @@ export function TokenQuotaPanel({
               {localPickError !== null && (
                 <div className={css.keyError}>{localPickError}</div>
               )}
+              <label className={css.checkUpdatesLabel}>
+                <span>{t('localContextLabel')}</span>
+                <input
+                  className={css.resetSelect}
+                  type="number"
+                  min={512}
+                  step={1024}
+                  value={localModel.contextSize}
+                  onChange={(event) => {
+                    const parsed = Number.parseInt(event.target.value, 10)
+                    setLocalModel({ ...localModel, contextSize: Number.isFinite(parsed) ? parsed : 32768 })
+                  }}
+                />
+              </label>
+              <div className={css.dialogHint}>{t('localContextHint')}</div>
             </div>
             {localModel.enabled && (
             <div className={css.dialogSection}>

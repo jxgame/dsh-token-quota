@@ -280,6 +280,7 @@ const TOKEN_QUOTA_SETTINGS_FIELDS = {
     enginePath: z.string().default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.enginePath),
     modelPath: z.string().default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.modelPath),
     port: z.number().min(1024).max(65535).default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.port),
+    contextSize: z.number().min(512).max(1048576).default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.contextSize),
   }).default({ ...TOKEN_QUOTA_DEFAULT_LOCAL_MODEL }).volatile(),
   // Voice transcription: the browser records and the host forwards the audio
   // to an OpenAI-compatible endpoint.
@@ -551,7 +552,7 @@ export class TokenQuotaService extends Service {
       style?: TokenQuotaMusicStyle
       onlyCurrentSession?: boolean
     }>('music')
-    const localModel = field<{ enabled?: boolean; enginePath?: string; modelPath?: string; port?: number }>('localModel')
+    const localModel = field<{ enabled?: boolean; enginePath?: string; modelPath?: string; port?: number; contextSize?: number }>('localModel')
     const resetValue = field<TokenQuotaReset>('reset')
     const settings: TokenQuotaSettings = {
       limits,
@@ -591,6 +592,9 @@ export class TokenQuotaService extends Service {
         port: typeof localModel?.port === 'number'
           ? Math.max(1024, Math.min(65535, Math.round(localModel.port)))
           : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.port,
+        contextSize: typeof localModel?.contextSize === 'number'
+          ? Math.max(512, Math.min(1048576, Math.round(localModel.contextSize)))
+          : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.contextSize,
       },
       notes: Array.isArray(notes) ? notes.slice(0, TOKEN_QUOTA_MAX_NOTES) : [],
       ...resetValue !== undefined && resetValue !== null ? { reset: resetValue } : {},
@@ -1397,6 +1401,8 @@ export class TokenQuotaService extends Service {
         '--host', '127.0.0.1',
         '--port', String(settings.port),
         '-ngl', '99',
+        '-c', String(settings.contextSize),
+        '--parallel', '1',
       ], { stdio: ['ignore', 'ignore', 'pipe'] })
       this.llamaProcess = child
       let stderr = ''
@@ -1595,7 +1601,12 @@ export class TokenQuotaService extends Service {
               apiKeyEnv: 'OLLAMA_API_KEY',
               api: 'openai-completions',
               baseURL: `http://${host}/local-llm/v1`,
-              models: [{ id: base, name: base }],
+              models: [{
+                id: base,
+                name: base,
+                contextWindow: this.settingsSource().localModel.contextSize,
+                maxTokens: Math.min(8192, this.settingsSource().localModel.contextSize),
+              }],
             },
           },
         }
