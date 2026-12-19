@@ -1563,6 +1563,22 @@ export class TokenQuotaService extends Service {
     if (editor === undefined) return { ok: false, message: 'config editor unavailable' }
     const entry = editor.entries().find(row => row.options.id === 'llm-pi-ai')
     if (entry === undefined) return { ok: false, message: 'llm-pi-ai entry not found' }
+    // The provider declares apiKeyEnv, so DSH needs a value to resolve. A
+    // local llama-server does not check it: store a placeholder when absent.
+    const credentials = this.ctx.get('credentials') as {
+      resolve: (ref: string) => Promise<{ value?: string } | undefined>
+      set: (ref: string, value: string) => Promise<void>
+    } | undefined
+    if (credentials !== undefined) {
+      try {
+        const held = await credentials.resolve('OLLAMA_API_KEY')
+        if (held === undefined || held.value === undefined || held.value === '') {
+          await credentials.set('OLLAMA_API_KEY', 'local')
+        }
+      } catch {
+        // Best effort: a failing credential provider must not block the edit.
+      }
+    }
     const modelPath = this.settingsSource().localModel.modelPath
     const base = modelPath === '' ? 'local-model' : modelPath.split('/').pop()?.replace(/\.gguf$/i, '') ?? 'local-model'
     try {
