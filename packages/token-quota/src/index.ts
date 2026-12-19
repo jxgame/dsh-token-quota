@@ -1435,8 +1435,15 @@ export class TokenQuotaService extends Service {
       return Promise.resolve({ path: null, error: 'native picker is only available on macOS' })
     }
     const current = this.settingsSource().localModel.modelPath
-    const startDir = current.includes('/') ? current.slice(0, current.lastIndexOf('/')) : ''
-    const start = startDir !== '' && existsSync(startDir)
+    // Start where the current model lives; otherwise the usual LM Studio
+    // models folder (so a dot-directory does not have to be navigated to by
+    // hand); otherwise the dialog's own default.
+    const candidates = [
+      current.includes('/') ? current.slice(0, current.lastIndexOf('/')) : '',
+      join(homedir(), '.lmstudio', 'models'),
+    ]
+    const startDir = candidates.find(dir => dir !== '' && existsSync(dir)) ?? ''
+    const start = startDir !== ''
       ? ` default location (POSIX file "${startDir.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}")`
       : ''
     const script = `POSIX path of (choose file with prompt "选择 GGUF 模型文件"${start})`
