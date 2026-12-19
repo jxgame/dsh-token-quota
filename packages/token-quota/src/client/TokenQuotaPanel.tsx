@@ -276,6 +276,7 @@ export function TokenQuotaPanel({
     model?: { path?: string; exists?: boolean; size?: number }
   } | null>(null)
   const [localBusy, setLocalBusy] = useState(false)
+  const [localPickError, setLocalPickError] = useState<string | null>(null)
   // Drag-to-reorder state for the model rows: the key being dragged and
   // the key currently hovered as the drop target.
   const [dragKey, setDragKey] = useState<string | null>(null)
@@ -1346,10 +1347,17 @@ export function TokenQuotaPanel({
                   onClick={() => {
                     void fetch('/local-llm/pick-file', { method: 'POST' })
                       .then(response => response.json())
-                      .then((data: { path?: string | null }) => {
+                      .then((data: { path?: string | null; error?: string }) => {
                         if (typeof data?.path === 'string' && data.path !== '') {
+                          setLocalPickError(null)
                           setLocalModel({ ...localModel, modelPath: data.path })
+                          return
                         }
+                        if (typeof data?.error === 'string' && data.error !== '') {
+                          setLocalPickError(data.error)
+                        }
+                      }, (error: unknown) => {
+                        setLocalPickError(error instanceof Error ? error.message : String(error))
                       })
                   }}
                 >
@@ -1376,6 +1384,9 @@ export function TokenQuotaPanel({
                 </button>
               </div>
               <div className={css.dialogHint}>{t('localModelHint')}</div>
+              {localPickError !== null && (
+                <div className={css.keyError}>{localPickError}</div>
+              )}
             </div>
             {localModel.enabled && (
             <div className={css.dialogSection}>

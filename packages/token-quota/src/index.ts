@@ -1448,7 +1448,7 @@ export class TokenQuotaService extends Service {
       : ''
     const script = `POSIX path of (choose file with prompt "选择 GGUF 模型文件"${start})`
     return new Promise((resolve) => {
-      execFile('osascript', ['-e', script], { timeout: 300000 }, (error, stdout, stderr) => {
+      execFile('/usr/bin/osascript', ['-e', script], { timeout: 300000 }, (error, stdout, stderr) => {
         if (error) {
           const message = String(stderr !== '' ? stderr : error.message)
           // -128 is AppleScript's "user canceled".
