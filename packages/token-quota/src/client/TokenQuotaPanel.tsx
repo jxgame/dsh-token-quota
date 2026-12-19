@@ -1402,6 +1402,21 @@ export function TokenQuotaPanel({
                 />
               </label>
               <div className={css.dialogHint}>{t('localContextHint')}</div>
+              <label className={css.checkUpdatesLabel}>
+                <span>{t('localMaxTokensLabel')}</span>
+                <input
+                  className={css.resetSelect}
+                  type="number"
+                  min={64}
+                  step={1024}
+                  value={localModel.maxTokens}
+                  onChange={(event) => {
+                    const parsed = Number.parseInt(event.target.value, 10)
+                    setLocalModel({ ...localModel, maxTokens: Number.isFinite(parsed) ? parsed : 8192 })
+                  }}
+                />
+              </label>
+              <div className={css.dialogHint}>{t('localMaxTokensHint')}</div>
             </div>
             {localModel.enabled && (
             <div className={css.dialogSection}>

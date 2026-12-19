@@ -99,6 +99,8 @@ export interface TokenQuotaLocalModelSettings {
   port: number
   /** Context window passed as -c; also published as the model's contextWindow. */
   contextSize: number
+  /** Output cap published as the model's maxTokens. */
+  maxTokens: number
 }
 
 export const TOKEN_QUOTA_DEFAULT_LOCAL_MODEL: TokenQuotaLocalModelSettings = {
@@ -107,6 +109,7 @@ export const TOKEN_QUOTA_DEFAULT_LOCAL_MODEL: TokenQuotaLocalModelSettings = {
   modelPath: '',
   port: 11435,
   contextSize: 32768,
+  maxTokens: 8192,
 }
 
 export const TOKEN_QUOTA_DEFAULT_TRANSCRIBE: TokenQuotaTranscribeSettings = {

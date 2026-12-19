@@ -281,6 +281,7 @@ const TOKEN_QUOTA_SETTINGS_FIELDS = {
     modelPath: z.string().default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.modelPath),
     port: z.number().min(1024).max(65535).default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.port),
     contextSize: z.number().min(512).max(1048576).default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.contextSize),
+    maxTokens: z.number().min(64).max(1048576).default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.maxTokens),
   }).default({ ...TOKEN_QUOTA_DEFAULT_LOCAL_MODEL }).volatile(),
   // Voice transcription: the browser records and the host forwards the audio
   // to an OpenAI-compatible endpoint.
@@ -552,7 +553,7 @@ export class TokenQuotaService extends Service {
       style?: TokenQuotaMusicStyle
       onlyCurrentSession?: boolean
     }>('music')
-    const localModel = field<{ enabled?: boolean; enginePath?: string; modelPath?: string; port?: number; contextSize?: number }>('localModel')
+    const localModel = field<{ enabled?: boolean; enginePath?: string; modelPath?: string; port?: number; contextSize?: number; maxTokens?: number }>('localModel')
     const resetValue = field<TokenQuotaReset>('reset')
     const settings: TokenQuotaSettings = {
       limits,
@@ -595,6 +596,9 @@ export class TokenQuotaService extends Service {
         contextSize: typeof localModel?.contextSize === 'number'
           ? Math.max(512, Math.min(1048576, Math.round(localModel.contextSize)))
           : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.contextSize,
+        maxTokens: typeof localModel?.maxTokens === 'number'
+          ? Math.max(64, Math.min(1048576, Math.round(localModel.maxTokens)))
+          : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.maxTokens,
       },
       notes: Array.isArray(notes) ? notes.slice(0, TOKEN_QUOTA_MAX_NOTES) : [],
       ...resetValue !== undefined && resetValue !== null ? { reset: resetValue } : {},
@@ -1605,7 +1609,7 @@ export class TokenQuotaService extends Service {
                 id: base,
                 name: base,
                 contextWindow: this.settingsSource().localModel.contextSize,
-                maxTokens: Math.min(8192, this.settingsSource().localModel.contextSize),
+                maxTokens: this.settingsSource().localModel.maxTokens,
               }],
             },
           },

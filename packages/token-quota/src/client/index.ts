@@ -283,6 +283,7 @@ export function apply(ctx: ClientContext): void {
     modelPath: typeof raw?.modelPath === 'string' ? raw.modelPath : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.modelPath,
     port: typeof raw?.port === 'number' ? raw.port : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.port,
     contextSize: typeof raw?.contextSize === 'number' ? raw.contextSize : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.contextSize,
+    maxTokens: typeof raw?.maxTokens === 'number' ? raw.maxTokens : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.maxTokens,
   })
 
   /** Build a writable transcription-settings clone with defaults applied. */
