@@ -1423,6 +1423,21 @@ export function TokenQuotaPanel({
                 />
               </label>
               <div className={css.dialogHint}>{t('localMaxTokensHint')}</div>
+              <label className={css.checkUpdatesLabel}>
+                <span>{t('localIdleLabel')}</span>
+                <input
+                  className={css.resetSelect}
+                  type="number"
+                  min={1}
+                  step={1}
+                  value={localModel.idleTimeoutMinutes}
+                  onChange={(event) => {
+                    const parsed = Number.parseInt(event.target.value, 10)
+                    setLocalModel({ ...localModel, idleTimeoutMinutes: Number.isFinite(parsed) && parsed > 0 ? parsed : 30 })
+                  }}
+                />
+              </label>
+              <div className={css.dialogHint}>{t('localIdleHint')}</div>
             </div>
             {localModel.enabled && (
             <div className={css.dialogSection}>

@@ -282,6 +282,7 @@ const TOKEN_QUOTA_SETTINGS_FIELDS = {
     port: z.number().min(1024).max(65535).default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.port),
     contextSize: z.number().min(512).max(1048576).default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.contextSize),
     maxTokens: z.number().min(64).max(1048576).default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.maxTokens),
+    idleTimeoutMinutes: z.number().min(1).max(240).default(TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.idleTimeoutMinutes),
   }).default({ ...TOKEN_QUOTA_DEFAULT_LOCAL_MODEL }).volatile(),
   // Voice transcription: the browser records and the host forwards the audio
   // to an OpenAI-compatible endpoint.
@@ -553,7 +554,7 @@ export class TokenQuotaService extends Service {
       style?: TokenQuotaMusicStyle
       onlyCurrentSession?: boolean
     }>('music')
-    const localModel = field<{ enabled?: boolean; enginePath?: string; modelPath?: string; port?: number; contextSize?: number; maxTokens?: number }>('localModel')
+    const localModel = field<{ enabled?: boolean; enginePath?: string; modelPath?: string; port?: number; contextSize?: number; maxTokens?: number; idleTimeoutMinutes?: number }>('localModel')
     const resetValue = field<TokenQuotaReset>('reset')
     const settings: TokenQuotaSettings = {
       limits,
@@ -599,6 +600,9 @@ export class TokenQuotaService extends Service {
         maxTokens: typeof localModel?.maxTokens === 'number'
           ? Math.max(64, Math.min(1048576, Math.round(localModel.maxTokens)))
           : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.maxTokens,
+        idleTimeoutMinutes: typeof localModel?.idleTimeoutMinutes === 'number'
+          ? Math.max(1, Math.min(240, Math.round(localModel.idleTimeoutMinutes)))
+          : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.idleTimeoutMinutes,
       },
       notes: Array.isArray(notes) ? notes.slice(0, TOKEN_QUOTA_MAX_NOTES) : [],
       ...resetValue !== undefined && resetValue !== null ? { reset: resetValue } : {},
@@ -1603,6 +1607,7 @@ export class TokenQuotaService extends Service {
             'local-llm': {
               displayName: 'Local LLM (llama.cpp)',
               apiKeyEnv: 'OLLAMA_API_KEY',
+              streamIdleTimeoutMs: Math.round(this.settingsSource().localModel.idleTimeoutMinutes * 60000),
               api: 'openai-completions',
               baseURL: `http://${host}/local-llm/v1`,
               models: [{

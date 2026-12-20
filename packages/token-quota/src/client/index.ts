@@ -284,6 +284,7 @@ export function apply(ctx: ClientContext): void {
     port: typeof raw?.port === 'number' ? raw.port : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.port,
     contextSize: typeof raw?.contextSize === 'number' ? raw.contextSize : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.contextSize,
     maxTokens: typeof raw?.maxTokens === 'number' ? raw.maxTokens : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.maxTokens,
+    idleTimeoutMinutes: typeof raw?.idleTimeoutMinutes === 'number' ? raw.idleTimeoutMinutes : TOKEN_QUOTA_DEFAULT_LOCAL_MODEL.idleTimeoutMinutes,
   })
 
   /** Build a writable transcription-settings clone with defaults applied. */

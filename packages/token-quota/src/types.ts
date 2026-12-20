@@ -101,6 +101,8 @@ export interface TokenQuotaLocalModelSettings {
   contextSize: number
   /** Output cap published as the model's maxTokens. */
   maxTokens: number
+  /** Stream idle timeout in minutes published as the provider's streamIdleTimeoutMs. */
+  idleTimeoutMinutes: number
 }
 
 export const TOKEN_QUOTA_DEFAULT_LOCAL_MODEL: TokenQuotaLocalModelSettings = {
@@ -110,6 +112,7 @@ export const TOKEN_QUOTA_DEFAULT_LOCAL_MODEL: TokenQuotaLocalModelSettings = {
   port: 11435,
   contextSize: 32768,
   maxTokens: 8192,
+  idleTimeoutMinutes: 30,
 }
 
 export const TOKEN_QUOTA_DEFAULT_TRANSCRIBE: TokenQuotaTranscribeSettings = {
